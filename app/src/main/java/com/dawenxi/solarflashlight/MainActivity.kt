@@ -33,9 +33,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -73,7 +75,9 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -83,6 +87,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -128,39 +133,149 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 
-// Slate-frost frosted glass palette inspired by dark honeycomb & frosted card aesthetics
-private val SlateTop = Color(0xFF19242E)
-private val SlateMid = Color(0xFF131C24)
-private val SlateBottom = Color(0xFF0D141A)
-private val FrostCard = Color(0xFF1D2833).copy(alpha = 0.84f)
-private val FrostCircle = Color(0xFF212E3A).copy(alpha = 0.88f)
-private val FrostBadge = Color(0xFF283746)
-private val FrostBorder = Brush.verticalGradient(
-    listOf(Color.White.copy(alpha = 0.17f), Color.White.copy(alpha = 0.04f))
+private data class FrostPalette(
+    val isDark: Boolean,
+    val bgTop: Color,
+    val bgMid: Color,
+    val bgBottom: Color,
+    val card: Color,
+    val circle: Color,
+    val badge: Color,
+    val borderTop: Color,
+    val borderBottom: Color,
+    val fieldBorder: Color,
+    val accentPill: Color,
+    val accentPillText: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val hexFill: Color,
+    val hexStroke: Color,
+    val trackBg: Color,
+    val ringTrack: Color,
+    val specular: Color,
+    val noticeBg: Color,
+    val noticeBorder: Color,
+    val noticeText: Color,
+    val sheetBg: Color,
+) {
+    val borderBrush: Brush
+        get() = Brush.verticalGradient(listOf(borderTop, borderBottom))
+}
+
+private val DarkFrostPalette = FrostPalette(
+    isDark = true,
+    bgTop = Color(0xFF19242E),
+    bgMid = Color(0xFF131C24),
+    bgBottom = Color(0xFF0D141A),
+    card = Color(0xFF1D2833).copy(alpha = 0.84f),
+    circle = Color(0xFF212E3A).copy(alpha = 0.88f),
+    badge = Color(0xFF283746),
+    borderTop = Color.White.copy(alpha = 0.17f),
+    borderBottom = Color.White.copy(alpha = 0.04f),
+    fieldBorder = Color.White.copy(alpha = 0.18f),
+    accentPill = Color(0xFF96BCD6),
+    accentPillText = Color(0xFF0E1A24),
+    textPrimary = Color(0xFFEEF3F8),
+    textSecondary = Color(0xFF93A5B8),
+    hexFill = Color.White.copy(alpha = 0.025f),
+    hexStroke = Color.White.copy(alpha = 0.07f),
+    trackBg = Color.White.copy(alpha = 0.12f),
+    ringTrack = Color.White.copy(alpha = 0.09f),
+    specular = Color.White.copy(alpha = 0.24f),
+    noticeBg = Color(0xFF282217).copy(alpha = 0.88f),
+    noticeBorder = Color(0xFFF6C667).copy(alpha = 0.35f),
+    noticeText = Color(0xFFFCE3A6),
+    sheetBg = Color(0xFF131C24),
 )
-private val IceBlue = Color(0xFF96BCD6)
-private val IceInk = Color(0xFF0E1A24)
-private val PrimaryText = Color(0xFFEEF3F8)
-private val SecondaryText = Color(0xFF93A5B8)
+
+private val LightFrostPalette = FrostPalette(
+    isDark = false,
+    bgTop = Color(0xFFE7EFF6),
+    bgMid = Color(0xFFF2F6FA),
+    bgBottom = Color(0xFFE5EDF5),
+    card = Color.White.copy(alpha = 0.80f),
+    circle = Color.White.copy(alpha = 0.86f),
+    badge = Color(0xFFE1ECF5),
+    borderTop = Color.White.copy(alpha = 0.95f),
+    borderBottom = Color(0xFF8AA4BC).copy(alpha = 0.28f),
+    fieldBorder = Color(0xFF567088).copy(alpha = 0.34f),
+    accentPill = Color(0xFF2B6B99),
+    accentPillText = Color.White,
+    textPrimary = Color(0xFF13202C),
+    textSecondary = Color(0xFF4F6478),
+    hexFill = Color(0xFF2B4B66).copy(alpha = 0.03f),
+    hexStroke = Color(0xFF2B4B66).copy(alpha = 0.09f),
+    trackBg = Color(0xFF1E3244).copy(alpha = 0.13f),
+    ringTrack = Color(0xFF1E3244).copy(alpha = 0.11f),
+    specular = Color.White.copy(alpha = 0.85f),
+    noticeBg = Color(0xFFFFF6DF).copy(alpha = 0.94f),
+    noticeBorder = Color(0xFFD1941E).copy(alpha = 0.45f),
+    noticeText = Color(0xFF6B4700),
+    sheetBg = Color(0xFFF3F6FA),
+)
+
+private val LocalFrostPalette = staticCompositionLocalOf { DarkFrostPalette }
+
+private fun modeAccentForTheme(mode: FlashlightMode, isDark: Boolean): Color =
+    if (isDark) {
+        mode.accent
+    } else {
+        when (mode) {
+            FlashlightMode.SOLAR -> Color(0xFFC27B0E)
+            FlashlightMode.CRANK -> Color(0xFF196FB0)
+            FlashlightMode.BROKEN -> Color(0xFFC45B18)
+            FlashlightMode.MORSE -> Color(0xFFC43452)
+            FlashlightMode.STROBE -> Color(0xFF6E47C2)
+            FlashlightMode.SCREAM -> Color(0xFFB83071)
+            FlashlightMode.SCREEN -> Color(0xFF15825E)
+        }
+    }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-        )
         setContent {
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = IceBlue,
-                    background = SlateBottom,
-                    surface = Color(0xFF18222C),
-                    onBackground = PrimaryText,
-                    onSurface = PrimaryText,
+            val isDark = isSystemInDarkTheme()
+            val palette = if (isDark) DarkFrostPalette else LightFrostPalette
+
+            DisposableEffect(isDark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (isDark) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (isDark) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    },
                 )
-            ) {
-                DawenxiFlashlightApp(lifecycle = lifecycle, window = window)
+                onDispose {}
+            }
+
+            CompositionLocalProvider(LocalFrostPalette provides palette) {
+                MaterialTheme(
+                    colorScheme = if (isDark) {
+                        darkColorScheme(
+                            primary = palette.accentPill,
+                            background = palette.bgBottom,
+                            surface = palette.sheetBg,
+                            onBackground = palette.textPrimary,
+                            onSurface = palette.textPrimary,
+                        )
+                    } else {
+                        lightColorScheme(
+                            primary = palette.accentPill,
+                            background = palette.bgBottom,
+                            surface = palette.sheetBg,
+                            onBackground = palette.textPrimary,
+                            onSurface = palette.textPrimary,
+                        )
+                    }
+                ) {
+                    DawenxiFlashlightApp(lifecycle = lifecycle, window = window)
+                }
             }
         }
     }
@@ -169,6 +284,7 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
+    val palette = LocalFrostPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val torch = remember(context) { TorchHardware(context) }
@@ -401,10 +517,10 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
 
     LaunchedEffect(mode) { modeListState.animateScrollToItem(mode.ordinal) }
 
-    val accent by animateColorAsState(mode.accent, tween(380), label = "accent")
+    val accent by animateColorAsState(modeAccentForTheme(mode, palette.isDark), tween(380), label = "accent")
     val lit = if (mode == FlashlightMode.SCREEN) switchOn else isLit
     val softColor = SOFT_LIGHT_PRESETS[softIndex].color
-    val activeGlow = if (mode == FlashlightMode.SCREEN) softColor else accent
+    val lensGlow = if (mode == FlashlightMode.SCREEN) softColor else accent
 
     val dialProgress = when (mode) {
         FlashlightMode.SOLAR -> currentLux?.let { (it / thresholdLux).coerceIn(0f, 1f) } ?: 0f
@@ -433,7 +549,7 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        HoneycombGlassBackdrop(glowColor = activeGlow, lit = lit, reduceMotion = reduceMotion)
+        HoneycombGlassBackdrop(glowColor = accent, lit = lit, reduceMotion = reduceMotion)
 
         Scaffold(containerColor = Color.Transparent) { padding ->
             Column(
@@ -444,7 +560,6 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                     .padding(top = 12.dp, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // Slate frosted header with status pill + circular "All Modes" glass button
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -456,12 +571,12 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                         Text(
                             text = "达闻西手电",
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = PrimaryText,
+                            color = palette.textPrimary,
                         )
                         Text(
                             text = "${mode.title} · ${mode.subtitle}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = SecondaryText,
+                            color = palette.textSecondary,
                         )
                     }
                     Row(
@@ -474,7 +589,7 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                                 switchOn -> "待机"
                                 else -> "已关闭"
                             },
-                            dotColor = if (lit) activeGlow else if (switchOn) IceBlue else SecondaryText,
+                            dotColor = if (lit) accent else if (switchOn) palette.accentPill else palette.textSecondary,
                         )
                         GlassCircleButton(
                             description = "展开全部模式",
@@ -489,7 +604,7 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                                     Offset(0f, cell + gap), Offset(cell + gap, cell + gap),
                                 ).forEach { pos ->
                                     drawRoundRect(
-                                        color = PrimaryText,
+                                        color = palette.textPrimary,
                                         topLeft = pos,
                                         size = Size(cell, cell),
                                         cornerRadius = r,
@@ -504,8 +619,8 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                 if (notice != null) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF282217).copy(alpha = 0.88f),
-                        border = BorderStroke(1.dp, Color(0xFFF6C667).copy(alpha = 0.35f)),
+                        color = palette.noticeBg,
+                        border = BorderStroke(1.dp, palette.noticeBorder),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 8.dp)
@@ -513,14 +628,13 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                     ) {
                         Text(
                             text = notice,
-                            color = Color(0xFFFCE3A6),
+                            color = palette.noticeText,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                         )
                     }
                 }
 
-                // Center stage: translucent glass bulb core + clean readout
                 BoxWithConstraints(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -541,7 +655,8 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                             progress = dialProgress,
                             lit = lit,
                             switchOn = switchOn,
-                            glowColor = activeGlow,
+                            ringColor = accent,
+                            lensGlow = lensGlow,
                             dialSize = dialSize,
                             reduceMotion = reduceMotion,
                             onClick = {
@@ -561,19 +676,18 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 26.sp,
                             letterSpacing = 1.sp,
-                            color = if (lit) activeGlow else PrimaryText,
+                            color = if (lit) accent else palette.textPrimary,
                         )
                         Text(
                             text = statusHeadline(mode, switchOn, lit, currentLux, thresholdLux, crankCharge, brokenHealth, morseStep, hasAudioPerm),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = SecondaryText,
+                            color = palette.textSecondary,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.padding(horizontal = 28.dp),
                         )
                     }
                 }
 
-                // Frosted slate control card with custom slim glass sliders
                 FrostedPanel(modifier = Modifier.padding(horizontal = 20.dp)) {
                     when (mode) {
                         FlashlightMode.SOLAR -> SlimGlassSlider(
@@ -581,14 +695,14 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                             valueText = "${thresholdLux.roundToInt()} lux",
                             value = thresholdLux,
                             range = MIN_THRESHOLD_LUX..MAX_THRESHOLD_LUX,
-                            accent = activeGlow,
+                            accent = accent,
                             onValueChange = { thresholdLux = it },
                         )
 
                         FlashlightMode.CRANK -> Text(
                             text = "打开开关后持续摇晃手机蓄电；停手后会快速漏电并在低于 22% 时闪烁。",
                             style = MaterialTheme.typography.bodySmall,
-                            color = SecondaryText,
+                            color = palette.textSecondary,
                         )
 
                         FlashlightMode.BROKEN -> Row(
@@ -596,7 +710,7 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("已拍打修复 $slapCount 次", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                            Text("已拍打修复 $slapCount 次", color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
                             FilledTonalButton(
                                 onClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -604,8 +718,8 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                                     slapCount++
                                 },
                                 colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = IceBlue,
-                                    contentColor = IceInk,
+                                    containerColor = palette.accentPill,
+                                    contentColor = palette.accentPillText,
                                 ),
                                 modifier = Modifier.heightIn(min = 48.dp),
                             ) { Text("模拟拍两下", fontWeight = FontWeight.Medium) }
@@ -621,21 +735,21 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                                     onValueChange = { morseText = it.take(32) },
                                     singleLine = true,
                                     label = { Text("发报密文") },
-                                    placeholder = { Text("例如 SOS", color = SecondaryText) },
+                                    placeholder = { Text("例如 SOS", color = palette.textSecondary) },
                                     isError = hasUnsupported,
                                     supportingText = {
                                         Text(
                                             text = if (hasUnsupported) "仅支持英文 A–Z、数字 0–9 与空格" else "支持英文 A–Z、数字 0–9 与空格",
-                                            color = if (hasUnsupported) Color(0xFFF6C667) else SecondaryText,
+                                            color = if (hasUnsupported) palette.noticeText else palette.textSecondary,
                                         )
                                     },
                                     colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = IceBlue,
-                                        unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
-                                        focusedLabelColor = IceBlue,
-                                        unfocusedLabelColor = SecondaryText,
-                                        focusedTextColor = PrimaryText,
-                                        unfocusedTextColor = PrimaryText,
+                                        focusedBorderColor = palette.accentPill,
+                                        unfocusedBorderColor = palette.fieldBorder,
+                                        focusedLabelColor = palette.accentPill,
+                                        unfocusedLabelColor = palette.textSecondary,
+                                        focusedTextColor = palette.textPrimary,
+                                        unfocusedTextColor = palette.textPrimary,
                                     ),
                                     shape = RoundedCornerShape(16.dp),
                                     modifier = Modifier.fillMaxWidth(),
@@ -651,14 +765,14 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                                         ) {
                                             Surface(
                                                 shape = CircleShape,
-                                                color = FrostBadge,
-                                                border = BorderStroke(1.dp, FrostBorder),
+                                                color = palette.badge,
+                                                border = BorderStroke(1.dp, palette.borderBrush),
                                             ) {
                                                 Text(
                                                     preset,
                                                     fontFamily = FontFamily.Monospace,
                                                     fontSize = 12.sp,
-                                                    color = PrimaryText,
+                                                    color = palette.textPrimary,
                                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                                                 )
                                             }
@@ -673,7 +787,7 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                             valueText = "${strobeHz.roundToInt()} Hz",
                             value = strobeHz,
                             range = 1f..15f,
-                            accent = activeGlow,
+                            accent = accent,
                             onValueChange = { strobeHz = it },
                         )
 
@@ -681,8 +795,8 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                             FilledTonalButton(
                                 onClick = { audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO) },
                                 colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = IceBlue,
-                                    contentColor = IceInk,
+                                    containerColor = palette.accentPill,
+                                    contentColor = palette.accentPillText,
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -694,7 +808,7 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                                 valueText = "${(screamThreshold * 100).roundToInt()}%",
                                 value = screamThreshold,
                                 range = 0.15f..0.85f,
-                                accent = activeGlow,
+                                accent = accent,
                                 onValueChange = { screamThreshold = it },
                             )
                         }
@@ -715,8 +829,8 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                                             shape = CircleShape,
                                             color = preset.color,
                                             border = BorderStroke(
-                                                if (selected) 3.dp else 1.dp,
-                                                if (selected) Color.White else Color.White.copy(alpha = 0.3f),
+                                                if (selected) 2.5.dp else 1.dp,
+                                                if (selected) palette.accentPill else palette.fieldBorder,
                                             ),
                                             modifier = Modifier.size(32.dp),
                                         ) {}
@@ -726,8 +840,8 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                             FilledTonalButton(
                                 onClick = { switchOn = true; softFullscreen = true },
                                 colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = IceBlue,
-                                    contentColor = IceInk,
+                                    containerColor = palette.accentPill,
+                                    contentColor = palette.accentPillText,
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -742,7 +856,7 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                             valueText = "$strengthLevel / ${torch.maxStrengthLevel}",
                             value = strengthLevel.toFloat(),
                             range = 1f..torch.maxStrengthLevel.toFloat(),
-                            accent = activeGlow,
+                            accent = accent,
                             steps = (torch.maxStrengthLevel - 2).coerceAtLeast(0),
                             onValueChange = { strengthLevel = it.roundToInt() },
                         )
@@ -751,7 +865,6 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
 
                 Spacer(Modifier.height(12.dp))
 
-                // Thumb-friendly bottom mode pills matching screenshot #2 pill style
                 LazyRow(
                     state = modeListState,
                     contentPadding = PaddingValues(horizontal = 20.dp),
@@ -762,8 +875,8 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                         val selected = item == mode
                         Surface(
                             shape = CircleShape,
-                            color = if (selected) IceBlue else FrostCard,
-                            border = if (selected) null else BorderStroke(1.dp, FrostBorder),
+                            color = if (selected) palette.accentPill else palette.card,
+                            border = if (selected) null else BorderStroke(1.dp, palette.borderBrush),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .clip(CircleShape)
@@ -772,7 +885,7 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                             Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 18.dp)) {
                                 Text(
                                     text = item.title,
-                                    color = if (selected) IceInk else SecondaryText,
+                                    color = if (selected) palette.accentPillText else palette.textSecondary,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                     style = MaterialTheme.typography.labelLarge,
                                 )
@@ -783,12 +896,11 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
             }
         }
 
-        // Screenshot #3 inspired "All Modes" 2-column frosted glass card sheet
         if (showModeSheet) {
             ModalBottomSheet(
                 onDismissRequest = { showModeSheet = false },
-                containerColor = SlateMid,
-                dragHandle = { BottomSheetDefaults.DragHandle(color = SecondaryText.copy(alpha = 0.4f)) },
+                containerColor = palette.sheetBg,
+                dragHandle = { BottomSheetDefaults.DragHandle(color = palette.textSecondary.copy(alpha = 0.4f)) },
             ) {
                 Column(
                     modifier = Modifier
@@ -801,12 +913,12 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                     Text(
                         text = "全部模式",
                         style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = PrimaryText,
+                        color = palette.textPrimary,
                     )
                     Text(
                         text = "7 种实用与奇葩手电玩法，点选即可切换",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = SecondaryText,
+                        color = palette.textSecondary,
                     )
                     Spacer(Modifier.height(4.dp))
                     FlashlightMode.entries.chunked(2).forEach { pair ->
@@ -861,15 +973,21 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
 
 @Composable
 private fun HoneycombGlassBackdrop(glowColor: Color, lit: Boolean, reduceMotion: Boolean) {
+    val palette = LocalFrostPalette.current
     val glowAlpha by animateFloatAsState(
-        targetValue = if (lit) 0.28f else 0.05f,
+        targetValue = when {
+            lit && palette.isDark -> 0.28f
+            lit -> 0.20f
+            palette.isDark -> 0.05f
+            else -> 0.04f
+        },
         animationSpec = tween(if (reduceMotion) 0 else 420),
         label = "bgGlow",
     )
     Canvas(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(SlateTop, SlateMid, SlateBottom))),
+            .background(Brush.verticalGradient(listOf(palette.bgTop, palette.bgMid, palette.bgBottom))),
     ) {
         val hexR = 46.dp.toPx()
         val dx = hexR * 1.732f
@@ -877,7 +995,6 @@ private fun HoneycombGlassBackdrop(glowColor: Color, lit: Boolean, reduceMotion:
         val centerY = size.height * 0.40f
         val maxDist = size.width * 0.72f
 
-        // Subtle honeycomb lattice echoing screenshot #2
         val rows = (size.height / dy).toInt() + 2
         val cols = (size.width / dx).toInt() + 2
         for (r in 0..rows) {
@@ -889,12 +1006,15 @@ private fun HoneycombGlassBackdrop(glowColor: Color, lit: Boolean, reduceMotion:
                 val fade = (1f - (dist / maxDist)).coerceIn(0f, 1f)
                 if (fade <= 0.04f) continue
                 val path = hexPath(cx, cy, hexR * 0.92f)
-                drawPath(path, color = Color.White.copy(alpha = 0.025f * fade))
-                drawPath(path, color = Color.White.copy(alpha = 0.07f * fade), style = Stroke(width = 1.dp.toPx()))
+                drawPath(path, color = palette.hexFill.copy(alpha = palette.hexFill.alpha * fade))
+                drawPath(
+                    path,
+                    color = palette.hexStroke.copy(alpha = palette.hexStroke.alpha * fade),
+                    style = Stroke(width = 1.dp.toPx()),
+                )
             }
         }
 
-        // Translucent optical bloom behind the bulb when lit
         val bloomCenter = Offset(size.width / 2f, centerY)
         drawCircle(
             brush = Brush.radialGradient(
@@ -924,10 +1044,11 @@ private fun GlassCircleButton(
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val palette = LocalFrostPalette.current
     Surface(
         shape = CircleShape,
-        color = FrostCircle,
-        border = BorderStroke(1.dp, FrostBorder),
+        color = palette.circle,
+        border = BorderStroke(1.dp, palette.borderBrush),
         modifier = Modifier
             .size(48.dp)
             .clip(CircleShape)
@@ -940,10 +1061,11 @@ private fun GlassCircleButton(
 
 @Composable
 private fun StatusChip(label: String, dotColor: Color) {
+    val palette = LocalFrostPalette.current
     Surface(
         shape = CircleShape,
-        color = FrostCircle,
-        border = BorderStroke(1.dp, FrostBorder),
+        color = palette.circle,
+        border = BorderStroke(1.dp, palette.borderBrush),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -951,7 +1073,7 @@ private fun StatusChip(label: String, dotColor: Color) {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
-            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PrimaryText)
+            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = palette.textPrimary)
         }
     }
 }
@@ -962,11 +1084,13 @@ private fun GlassBulbLens(
     progress: Float,
     lit: Boolean,
     switchOn: Boolean,
-    glowColor: Color,
+    ringColor: Color,
+    lensGlow: Color,
     dialSize: Dp,
     reduceMotion: Boolean,
     onClick: () -> Unit,
 ) {
+    val palette = LocalFrostPalette.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed && !reduceMotion) 0.95f else 1f, tween(110), label = "scale")
@@ -999,16 +1123,19 @@ private fun GlassBulbLens(
                     .size(dialSize)
                     .scale(pulse)
                     .clip(CircleShape)
-                    .background(Brush.radialGradient(listOf(glowColor.copy(alpha = 0.34f), Color.Transparent))),
+                    .background(
+                        Brush.radialGradient(
+                            listOf(ringColor.copy(alpha = if (palette.isDark) 0.34f else 0.24f), Color.Transparent)
+                        )
+                    ),
             )
         }
 
-        // Subtle optical progress ring (thin, refined)
         Canvas(Modifier.size(dialSize - 6.dp)) {
             val arcInset = 8.dp.toPx()
             val arcSize = Size(size.width - arcInset * 2, size.height - arcInset * 2)
             drawArc(
-                color = Color.White.copy(alpha = 0.09f),
+                color = palette.ringTrack,
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -1018,7 +1145,7 @@ private fun GlassBulbLens(
             )
             if (animProgress > 0.005f) {
                 drawArc(
-                    brush = Brush.sweepGradient(listOf(glowColor.copy(alpha = 0.35f), glowColor)),
+                    brush = Brush.sweepGradient(listOf(ringColor.copy(alpha = 0.35f), ringColor)),
                     startAngle = -90f,
                     sweepAngle = 360f * animProgress,
                     useCenter = false,
@@ -1029,16 +1156,15 @@ private fun GlassBulbLens(
             }
         }
 
-        // Translucent frosted glass lens holding the new 3D glass bulb icon
         Surface(
             shape = CircleShape,
-            color = if (lit) glowColor.copy(alpha = 0.14f) else FrostCard,
+            color = if (lit) ringColor.copy(alpha = if (palette.isDark) 0.14f else 0.12f) else palette.card,
             border = BorderStroke(
                 1.5.dp,
                 if (lit) {
-                    Brush.verticalGradient(listOf(glowColor.copy(alpha = 0.75f), glowColor.copy(alpha = 0.18f)))
+                    Brush.verticalGradient(listOf(ringColor.copy(alpha = 0.78f), ringColor.copy(alpha = 0.22f)))
                 } else {
-                    FrostBorder
+                    palette.borderBrush
                 },
             ),
             modifier = Modifier
@@ -1052,10 +1178,9 @@ private fun GlassBulbLens(
                 .clickable(interactionSource = interaction, indication = null, role = Role.Switch, onClick = onClick),
         ) {
             Box(contentAlignment = Alignment.Center) {
-                // Specular upper glass crescent
                 Canvas(Modifier.fillMaxSize()) {
                     drawArc(
-                        brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.Transparent)),
+                        brush = Brush.verticalGradient(listOf(palette.specular, Color.Transparent)),
                         startAngle = 205f,
                         sweepAngle = 130f,
                         useCenter = false,
@@ -1069,9 +1194,10 @@ private fun GlassBulbLens(
                         Modifier
                             .size(lensSize * 0.50f)
                             .clip(CircleShape)
+                            .border(1.dp, palette.fieldBorder, CircleShape)
                             .background(
                                 Brush.radialGradient(
-                                    listOf(glowColor.copy(alpha = if (lit) 0.96f else 0.35f), glowColor.copy(alpha = 0.08f))
+                                    listOf(lensGlow.copy(alpha = if (lit) 0.96f else 0.45f), lensGlow.copy(alpha = 0.12f))
                                 )
                             ),
                     )
@@ -1083,7 +1209,7 @@ private fun GlassBulbLens(
                         colorFilter = if (lit) null else desatFilter,
                         modifier = Modifier
                             .size(lensSize * 0.78f)
-                            .alpha(if (lit) 1f else 0.56f),
+                            .alpha(if (lit) 1f else if (palette.isDark) 0.56f else 0.72f),
                     )
                 }
             }
@@ -1093,10 +1219,11 @@ private fun GlassBulbLens(
 
 @Composable
 private fun FrostedPanel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val palette = LocalFrostPalette.current
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = FrostCard,
-        border = BorderStroke(1.dp, FrostBorder),
+        color = palette.card,
+        border = BorderStroke(1.dp, palette.borderBrush),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1116,10 +1243,11 @@ private fun SlimGlassSlider(
     steps: Int = 0,
     onValueChange: (Float) -> Unit,
 ) {
+    val palette = LocalFrostPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
-            Text(valueText, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, color = PrimaryText, fontSize = 13.sp)
+            Text(label, color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)
+            Text(valueText, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, color = palette.textPrimary, fontSize = 13.sp)
         }
         Slider(
             value = value,
@@ -1133,9 +1261,7 @@ private fun SlimGlassSlider(
                         .size(18.dp)
                         .clip(CircleShape)
                         .background(Color.White)
-                        .padding(2.dp)
-                        .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.25f)),
+                        .border(1.8.dp, accent, CircleShape),
                 )
             },
             track = { state ->
@@ -1146,7 +1272,7 @@ private fun SlimGlassSlider(
                         .fillMaxWidth()
                         .height(5.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.12f)),
+                        .background(palette.trackBg),
                 ) {
                     Box(
                         modifier = Modifier
@@ -1168,12 +1294,18 @@ private fun ModeGridCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = LocalFrostPalette.current
+    val itemAccent = modeAccentForTheme(item, palette.isDark)
     Surface(
         shape = RoundedCornerShape(22.dp),
-        color = if (selected) item.accent.copy(alpha = 0.14f) else FrostCard,
+        color = if (selected) itemAccent.copy(alpha = if (palette.isDark) 0.14f else 0.10f) else palette.card,
         border = BorderStroke(
             1.dp,
-            if (selected) Brush.verticalGradient(listOf(item.accent.copy(alpha = 0.75f), item.accent.copy(alpha = 0.2f))) else FrostBorder,
+            if (selected) {
+                Brush.verticalGradient(listOf(itemAccent.copy(alpha = 0.78f), itemAccent.copy(alpha = 0.25f)))
+            } else {
+                palette.borderBrush
+            },
         ),
         modifier = modifier
             .heightIn(min = 126.dp)
@@ -1186,12 +1318,12 @@ private fun ModeGridCard(
         ) {
             Surface(
                 shape = CircleShape,
-                color = if (selected) item.accent.copy(alpha = 0.22f) else FrostBadge,
+                color = if (selected) itemAccent.copy(alpha = 0.18f) else palette.badge,
                 modifier = Modifier.size(40.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Canvas(Modifier.size(20.dp)) {
-                        drawModeGlyph(item, if (selected) item.accent else IceBlue)
+                        drawModeGlyph(item, if (selected) itemAccent else palette.accentPill)
                     }
                 }
             }
@@ -1199,12 +1331,12 @@ private fun ModeGridCard(
                 Text(
                     text = item.title,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = PrimaryText,
+                    color = palette.textPrimary,
                 )
                 Text(
                     text = item.subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = SecondaryText,
+                    color = palette.textSecondary,
                     maxLines = 2,
                 )
             }
