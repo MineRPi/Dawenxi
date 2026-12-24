@@ -21,7 +21,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -45,6 +44,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,14 +60,16 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -83,15 +85,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -118,10 +128,20 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 
-private val DeepInk = Color(0xFF060911)
-private val GlassTint = Color(0xFF0E1626).copy(alpha = 0.72f)
-private val GlassRim = Brush.linearGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f)))
-private val MutedText = Color(0xFFB8C7DC)
+// Slate-frost frosted glass palette inspired by dark honeycomb & frosted card aesthetics
+private val SlateTop = Color(0xFF19242E)
+private val SlateMid = Color(0xFF131C24)
+private val SlateBottom = Color(0xFF0D141A)
+private val FrostCard = Color(0xFF1D2833).copy(alpha = 0.84f)
+private val FrostCircle = Color(0xFF212E3A).copy(alpha = 0.88f)
+private val FrostBadge = Color(0xFF283746)
+private val FrostBorder = Brush.verticalGradient(
+    listOf(Color.White.copy(alpha = 0.17f), Color.White.copy(alpha = 0.04f))
+)
+private val IceBlue = Color(0xFF96BCD6)
+private val IceInk = Color(0xFF0E1A24)
+private val PrimaryText = Color(0xFFEEF3F8)
+private val SecondaryText = Color(0xFF93A5B8)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -131,13 +151,22 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(background = DeepInk, surface = Color(0xFF101828))) {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = IceBlue,
+                    background = SlateBottom,
+                    surface = Color(0xFF18222C),
+                    onBackground = PrimaryText,
+                    onSurface = PrimaryText,
+                )
+            ) {
                 DawenxiFlashlightApp(lifecycle = lifecycle, window = window)
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
     val context = LocalContext.current
@@ -156,6 +185,7 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
     var isForeground by remember { mutableStateOf(false) }
     var isLit by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showModeSheet by remember { mutableStateOf(false) }
 
     var currentLux by remember { mutableStateOf<Float?>(null) }
     var thresholdLux by rememberSaveable { mutableFloatStateOf(DEFAULT_THRESHOLD_LUX) }
@@ -181,6 +211,19 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
         hasAudioPerm = granted
         switchOn = granted
         errorMessage = if (granted) null else "需要麦克风权限才能使用「尖叫声控」"
+    }
+
+    fun selectMode(target: FlashlightMode) {
+        if (mode != target) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            torch.forceOff()
+            isLit = false
+            switchOn = false
+            errorMessage = null
+            softFullscreen = false
+            brokenHealth = 1f
+            mode = target
+        }
     }
 
     fun applyTorch(wantLit: Boolean) {
@@ -283,7 +326,7 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
         }
     }
 
-    // Reactive modes (Solar, Scream, Screen)
+    // Reactive modes
     LaunchedEffect(isForeground, mode, switchOn, currentLux, thresholdLux, audioLevel, screamThreshold, hasAudioPerm, strengthLevel) {
         if (!isForeground) return@LaunchedEffect
         when (mode) {
@@ -297,7 +340,7 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
         }
     }
 
-    // Audio sampling coroutine for Scream mode
+    // Audio sampling for Scream mode
     LaunchedEffect(isForeground, mode, switchOn, hasAudioPerm) {
         if (!isForeground || mode != FlashlightMode.SCREAM || !switchOn || !hasAudioPerm) {
             audioLevel = 0f
@@ -309,7 +352,7 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
         )
     }
 
-    // Time-driven modes (Crank, Broken, Morse, Strobe)
+    // Time-driven modes
     LaunchedEffect(isForeground, mode, switchOn, morseText, strobeHz, strengthLevel) {
         if (!isForeground) return@LaunchedEffect
         when (mode) {
@@ -356,12 +399,13 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
         }
     }
 
-    val accent by animateColorAsState(mode.accent, tween(420), label = "accent")
-    val secondary by animateColorAsState(mode.secondary, tween(420), label = "secondary")
+    LaunchedEffect(mode) { modeListState.animateScrollToItem(mode.ordinal) }
+
+    val accent by animateColorAsState(mode.accent, tween(380), label = "accent")
     val lit = if (mode == FlashlightMode.SCREEN) switchOn else isLit
     val softColor = SOFT_LIGHT_PRESETS[softIndex].color
+    val activeGlow = if (mode == FlashlightMode.SCREEN) softColor else accent
 
-    // Unified radial meter progress + mono readout for the optical dial
     val dialProgress = when (mode) {
         FlashlightMode.SOLAR -> currentLux?.let { (it / thresholdLux).coerceIn(0f, 1f) } ?: 0f
         FlashlightMode.CRANK -> crankCharge
@@ -372,13 +416,13 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
         FlashlightMode.SCREEN -> if (switchOn) 1f else 0f
     }
     val readout = when (mode) {
-        FlashlightMode.SOLAR -> currentLux?.let { "${formatLux(it)} LUX" } ?: "-- LUX"
-        FlashlightMode.CRANK -> "${(crankCharge * 100).roundToInt()}% PWR"
-        FlashlightMode.BROKEN -> "${(brokenHealth * 100).roundToInt()}% LINK"
-        FlashlightMode.MORSE -> morseStep?.let { "${it.char}  ${it.pattern}" } ?: "READY"
-        FlashlightMode.STROBE -> "${strobeHz.roundToInt()} HZ"
-        FlashlightMode.SCREAM -> "${(audioLevel * 100).roundToInt()}% VOL"
-        FlashlightMode.SCREEN -> SOFT_LIGHT_PRESETS[softIndex].name
+        FlashlightMode.SOLAR -> currentLux?.let { "${formatLux(it)} lux" } ?: "-- lux"
+        FlashlightMode.CRANK -> "${(crankCharge * 100).roundToInt()}%"
+        FlashlightMode.BROKEN -> "${(brokenHealth * 100).roundToInt()}%"
+        FlashlightMode.MORSE -> morseStep?.let { "${it.char}  ${it.pattern}" } ?: "待发报"
+        FlashlightMode.STROBE -> "${strobeHz.roundToInt()} Hz"
+        FlashlightMode.SCREAM -> "${(audioLevel * 100).roundToInt()}%"
+        FlashlightMode.SCREEN -> "${SOFT_LIGHT_PRESETS[softIndex].name}柔光"
     }
     val notice = errorMessage ?: when {
         mode != FlashlightMode.SCREEN && !torch.hasFlashlight -> "未检测到物理闪光灯，仅展示界面光效"
@@ -388,17 +432,8 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
         else -> null
     }
 
-    LaunchedEffect(mode) {
-        modeListState.animateScrollToItem(mode.ordinal)
-    }
-
     Box(Modifier.fillMaxSize()) {
-        AuroraBackdrop(
-            accent = if (mode == FlashlightMode.SCREEN && lit) softColor else accent,
-            secondary = secondary,
-            lit = lit,
-            reduceMotion = reduceMotion,
-        )
+        HoneycombGlassBackdrop(glowColor = activeGlow, lit = lit, reduceMotion = reduceMotion)
 
         Scaffold(containerColor = Color.Transparent) { padding ->
             Column(
@@ -409,69 +444,90 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                     .padding(top = 12.dp, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // Top optical instrument header
+                // Slate frosted header with status pill + circular "All Modes" glass button
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
+                        .padding(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "DAWENXI",
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 3.sp,
-                            fontSize = 18.sp,
-                            color = Color.White,
+                            text = "达闻西手电",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = PrimaryText,
                         )
                         Text(
-                            text = mode.code,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            letterSpacing = 1.5.sp,
-                            color = accent,
+                            text = "${mode.title} · ${mode.subtitle}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SecondaryText,
                         )
                     }
-                    StatusPill(
-                        label = when {
-                            lit -> "LIT"
-                            switchOn -> "ARMED"
-                            else -> "OFF"
-                        },
-                        color = if (lit) accent else if (switchOn) Color.White else MutedText,
-                        glow = lit,
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StatusChip(
+                            label = when {
+                                lit -> "已点亮"
+                                switchOn -> "待机"
+                                else -> "已关闭"
+                            },
+                            dotColor = if (lit) activeGlow else if (switchOn) IceBlue else SecondaryText,
+                        )
+                        GlassCircleButton(
+                            description = "展开全部模式",
+                            onClick = { showModeSheet = true },
+                        ) {
+                            Canvas(Modifier.size(18.dp)) {
+                                val gap = 4.dp.toPx()
+                                val cell = (size.width - gap) / 2f
+                                val r = CornerRadius(2.5.dp.toPx())
+                                listOf(
+                                    Offset(0f, 0f), Offset(cell + gap, 0f),
+                                    Offset(0f, cell + gap), Offset(cell + gap, cell + gap),
+                                ).forEach { pos ->
+                                    drawRoundRect(
+                                        color = PrimaryText,
+                                        topLeft = pos,
+                                        size = Size(cell, cell),
+                                        cornerRadius = r,
+                                        style = Stroke(width = 1.6.dp.toPx()),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 if (notice != null) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF2B200B).copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, Color(0xFFFFCA58).copy(alpha = 0.45f)),
+                        color = Color(0xFF282217).copy(alpha = 0.88f),
+                        border = BorderStroke(1.dp, Color(0xFFF6C667).copy(alpha = 0.35f)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 8.dp)
+                            .padding(horizontal = 20.dp, vertical = 8.dp)
                             .clickable(enabled = errorMessage != null) { errorMessage = null },
                     ) {
                         Text(
                             text = notice,
-                            color = Color(0xFFFFE49E),
+                            color = Color(0xFFFCE3A6),
                             style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                         )
                     }
                 }
 
-                // Center stage: adaptive optical dial with safe scroll on compact screens / large font
+                // Center stage: translucent glass bulb core + clean readout
                 BoxWithConstraints(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
                 ) {
-                    val dialSize = if (maxHeight < 340.dp) 184.dp else 248.dp
+                    val dialSize = if (maxHeight < 340.dp) 188.dp else 248.dp
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -480,12 +536,12 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        OpticalLensDial(
+                        GlassBulbLens(
                             mode = mode,
                             progress = dialProgress,
                             lit = lit,
                             switchOn = switchOn,
-                            accent = if (mode == FlashlightMode.SCREEN) softColor else accent,
+                            glowColor = activeGlow,
                             dialSize = dialSize,
                             reduceMotion = reduceMotion,
                             onClick = {
@@ -502,37 +558,37 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                         Text(
                             text = readout,
                             fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             fontSize = 26.sp,
-                            letterSpacing = 2.sp,
-                            color = if (lit) accent else Color.White,
+                            letterSpacing = 1.sp,
+                            color = if (lit) activeGlow else PrimaryText,
                         )
                         Text(
                             text = statusHeadline(mode, switchOn, lit, currentLux, thresholdLux, crankCharge, brokenHealth, morseStep, hasAudioPerm),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MutedText,
+                            color = SecondaryText,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 24.dp),
+                            modifier = Modifier.padding(horizontal = 28.dp),
                         )
                     }
                 }
 
-                // Floating glass control dock
-                GlassDock(modifier = Modifier.padding(horizontal = 16.dp)) {
+                // Frosted slate control card with custom slim glass sliders
+                FrostedPanel(modifier = Modifier.padding(horizontal = 20.dp)) {
                     when (mode) {
-                        FlashlightMode.SOLAR -> GlassSlider(
+                        FlashlightMode.SOLAR -> SlimGlassSlider(
                             label = "点亮光照阈值",
                             valueText = "${thresholdLux.roundToInt()} lux",
                             value = thresholdLux,
                             range = MIN_THRESHOLD_LUX..MAX_THRESHOLD_LUX,
-                            accent = accent,
+                            accent = activeGlow,
                             onValueChange = { thresholdLux = it },
                         )
 
                         FlashlightMode.CRANK -> Text(
                             text = "打开开关后持续摇晃手机蓄电；停手后会快速漏电并在低于 22% 时闪烁。",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MutedText,
+                            color = SecondaryText,
                         )
 
                         FlashlightMode.BROKEN -> Row(
@@ -540,7 +596,7 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("已拍打修复 $slapCount 次", color = MutedText, style = MaterialTheme.typography.bodySmall)
+                            Text("已拍打修复 $slapCount 次", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
                             FilledTonalButton(
                                 onClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -548,11 +604,11 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                                     slapCount++
                                 },
                                 colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = accent.copy(alpha = 0.24f),
-                                    contentColor = Color.White,
+                                    containerColor = IceBlue,
+                                    contentColor = IceInk,
                                 ),
                                 modifier = Modifier.heightIn(min = 48.dp),
-                            ) { Text("模拟拍两下") }
+                            ) { Text("模拟拍两下", fontWeight = FontWeight.Medium) }
                         }
 
                         FlashlightMode.MORSE -> {
@@ -565,21 +621,21 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                                     onValueChange = { morseText = it.take(32) },
                                     singleLine = true,
                                     label = { Text("发报密文") },
-                                    placeholder = { Text("例如 SOS", color = MutedText) },
+                                    placeholder = { Text("例如 SOS", color = SecondaryText) },
                                     isError = hasUnsupported,
                                     supportingText = {
                                         Text(
-                                            text = if (hasUnsupported) "仅支持英文 A–Z、数字 0–9 与空格，其他字符将被忽略" else "支持英文 A–Z、数字 0–9 与空格",
-                                            color = if (hasUnsupported) Color(0xFFFFB74D) else MutedText,
+                                            text = if (hasUnsupported) "仅支持英文 A–Z、数字 0–9 与空格" else "支持英文 A–Z、数字 0–9 与空格",
+                                            color = if (hasUnsupported) Color(0xFFF6C667) else SecondaryText,
                                         )
                                     },
                                     colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = accent,
-                                        unfocusedBorderColor = Color.White.copy(alpha = 0.22f),
-                                        focusedLabelColor = accent,
-                                        unfocusedLabelColor = MutedText,
-                                        focusedTextColor = Color.White,
-                                        unfocusedTextColor = Color.White,
+                                        focusedBorderColor = IceBlue,
+                                        unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
+                                        focusedLabelColor = IceBlue,
+                                        unfocusedLabelColor = SecondaryText,
+                                        focusedTextColor = PrimaryText,
+                                        unfocusedTextColor = PrimaryText,
                                     ),
                                     shape = RoundedCornerShape(16.dp),
                                     modifier = Modifier.fillMaxWidth(),
@@ -593,12 +649,16 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                                                 .clip(CircleShape)
                                                 .clickable { morseText = preset },
                                         ) {
-                                            Surface(shape = CircleShape, color = accent.copy(alpha = 0.20f)) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = FrostBadge,
+                                                border = BorderStroke(1.dp, FrostBorder),
+                                            ) {
                                                 Text(
                                                     preset,
                                                     fontFamily = FontFamily.Monospace,
                                                     fontSize = 12.sp,
-                                                    color = Color.White,
+                                                    color = PrimaryText,
                                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                                                 )
                                             }
@@ -608,12 +668,12 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                             }
                         }
 
-                        FlashlightMode.STROBE -> GlassSlider(
+                        FlashlightMode.STROBE -> SlimGlassSlider(
                             label = "频闪频率",
                             valueText = "${strobeHz.roundToInt()} Hz",
                             value = strobeHz,
                             range = 1f..15f,
-                            accent = accent,
+                            accent = activeGlow,
                             onValueChange = { strobeHz = it },
                         )
 
@@ -621,20 +681,20 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                             FilledTonalButton(
                                 onClick = { audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO) },
                                 colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = accent.copy(alpha = 0.26f),
-                                    contentColor = Color.White,
+                                    containerColor = IceBlue,
+                                    contentColor = IceInk,
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp),
-                            ) { Text("授予麦克风权限（仅测音量不录音）") }
+                            ) { Text("授予麦克风权限（仅测音量不录音）", fontWeight = FontWeight.Medium) }
                         } else {
-                            GlassSlider(
+                            SlimGlassSlider(
                                 label = "声控触发门槛",
                                 valueText = "${(screamThreshold * 100).roundToInt()}%",
                                 value = screamThreshold,
                                 range = 0.15f..0.85f,
-                                accent = accent,
+                                accent = activeGlow,
                                 onValueChange = { screamThreshold = it },
                             )
                         }
@@ -656,7 +716,7 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                                             color = preset.color,
                                             border = BorderStroke(
                                                 if (selected) 3.dp else 1.dp,
-                                                if (selected) Color.White else Color.White.copy(alpha = 0.35f),
+                                                if (selected) Color.White else Color.White.copy(alpha = 0.3f),
                                             ),
                                             modifier = Modifier.size(32.dp),
                                         ) {}
@@ -666,23 +726,23 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                             FilledTonalButton(
                                 onClick = { switchOn = true; softFullscreen = true },
                                 colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = accent.copy(alpha = 0.24f),
-                                    contentColor = Color.White,
+                                    containerColor = IceBlue,
+                                    contentColor = IceInk,
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp),
-                            ) { Text("展开全屏柔光补光") }
+                            ) { Text("展开全屏柔光补光", fontWeight = FontWeight.Medium) }
                         }
                     }
 
                     if (mode != FlashlightMode.SCREEN && torch.maxStrengthLevel > 1) {
-                        GlassSlider(
-                            label = "硬件亮度",
+                        SlimGlassSlider(
+                            label = "闪光灯亮度",
                             valueText = "$strengthLevel / ${torch.maxStrengthLevel}",
                             value = strengthLevel.toFloat(),
                             range = 1f..torch.maxStrengthLevel.toFloat(),
-                            accent = accent,
+                            accent = activeGlow,
                             steps = (torch.maxStrengthLevel - 2).coerceAtLeast(0),
                             onValueChange = { strengthLevel = it.roundToInt() },
                         )
@@ -691,10 +751,10 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
 
                 Spacer(Modifier.height(12.dp))
 
-                // Thumb-friendly bottom mode rail (48dp minimum touch targets)
+                // Thumb-friendly bottom mode pills matching screenshot #2 pill style
                 LazyRow(
                     state = modeListState,
-                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    contentPadding = PaddingValues(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -702,35 +762,70 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
                         val selected = item == mode
                         Surface(
                             shape = CircleShape,
-                            color = if (selected) item.accent.copy(alpha = 0.26f) else GlassTint,
-                            border = BorderStroke(
-                                1.dp,
-                                if (selected) item.accent.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.14f),
-                            ),
+                            color = if (selected) IceBlue else FrostCard,
+                            border = if (selected) null else BorderStroke(1.dp, FrostBorder),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .clip(CircleShape)
-                                .selectable(selected = selected, role = Role.Tab) {
-                                    if (mode != item) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        torch.forceOff()
-                                        isLit = false
-                                        switchOn = false
-                                        errorMessage = null
-                                        softFullscreen = false
-                                        brokenHealth = 1f
-                                        mode = item
-                                    }
-                                },
+                                .selectable(selected = selected, role = Role.Tab) { selectMode(item) },
                         ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp)) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 18.dp)) {
                                 Text(
                                     text = item.title,
-                                    color = if (selected) Color.White else MutedText,
+                                    color = if (selected) IceInk else SecondaryText,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                     style = MaterialTheme.typography.labelLarge,
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Screenshot #3 inspired "All Modes" 2-column frosted glass card sheet
+        if (showModeSheet) {
+            ModalBottomSheet(
+                onDismissRequest = { showModeSheet = false },
+                containerColor = SlateMid,
+                dragHandle = { BottomSheetDefaults.DragHandle(color = SecondaryText.copy(alpha = 0.4f)) },
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = "全部模式",
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        color = PrimaryText,
+                    )
+                    Text(
+                        text = "7 种实用与奇葩手电玩法，点选即可切换",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SecondaryText,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    FlashlightMode.entries.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            pair.forEach { item ->
+                                ModeGridCard(
+                                    item = item,
+                                    selected = item == mode,
+                                    onClick = {
+                                        selectMode(item)
+                                        showModeSheet = false
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -765,151 +860,186 @@ private fun DawenxiFlashlightApp(lifecycle: Lifecycle, window: Window) {
 }
 
 @Composable
-private fun AuroraBackdrop(accent: Color, secondary: Color, lit: Boolean, reduceMotion: Boolean) {
-    val drift = if (reduceMotion) {
-        0.6f
-    } else {
-        rememberInfiniteTransition(label = "aurora").animateFloat(
-            initialValue = 0f,
-            targetValue = (2 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(tween(15000, easing = LinearEasing)),
-            label = "drift",
-        ).value
-    }
-    val litAlpha by animateFloatAsState(
-        targetValue = if (lit) 0.42f else 0.15f,
-        animationSpec = tween(if (reduceMotion) 0 else 450),
-        label = "litAlpha",
+private fun HoneycombGlassBackdrop(glowColor: Color, lit: Boolean, reduceMotion: Boolean) {
+    val glowAlpha by animateFloatAsState(
+        targetValue = if (lit) 0.28f else 0.05f,
+        animationSpec = tween(if (reduceMotion) 0 else 420),
+        label = "bgGlow",
     )
+    Canvas(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(SlateTop, SlateMid, SlateBottom))),
+    ) {
+        val hexR = 46.dp.toPx()
+        val dx = hexR * 1.732f
+        val dy = hexR * 1.5f
+        val centerY = size.height * 0.40f
+        val maxDist = size.width * 0.72f
 
-    Canvas(Modifier.fillMaxSize().background(DeepInk)) {
-        val w = size.width
-        val h = size.height
-        val c1 = Offset(w * (0.5f + 0.14f * cos(drift)), h * (0.36f + 0.05f * sin(drift)))
-        val c2 = Offset(w * (0.78f + 0.09f * sin(drift)), h * (0.74f + 0.06f * cos(drift)))
-        drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = litAlpha), Color.Transparent), c1, w * 0.9f), w * 0.9f, c1)
-        drawCircle(Brush.radialGradient(listOf(secondary.copy(alpha = 0.18f), Color.Transparent), c2, w * 0.8f), w * 0.8f, c2)
+        // Subtle honeycomb lattice echoing screenshot #2
+        val rows = (size.height / dy).toInt() + 2
+        val cols = (size.width / dx).toInt() + 2
+        for (r in 0..rows) {
+            val offsetX = if (r % 2 == 1) dx / 2f else 0f
+            for (c in -1..cols) {
+                val cx = c * dx + offsetX
+                val cy = r * dy
+                val dist = sqrt((cx - size.width / 2f).let { it * it } + (cy - centerY).let { it * it })
+                val fade = (1f - (dist / maxDist)).coerceIn(0f, 1f)
+                if (fade <= 0.04f) continue
+                val path = hexPath(cx, cy, hexR * 0.92f)
+                drawPath(path, color = Color.White.copy(alpha = 0.025f * fade))
+                drawPath(path, color = Color.White.copy(alpha = 0.07f * fade), style = Stroke(width = 1.dp.toPx()))
+            }
+        }
+
+        // Translucent optical bloom behind the bulb when lit
+        val bloomCenter = Offset(size.width / 2f, centerY)
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(glowColor.copy(alpha = glowAlpha), Color.Transparent),
+                center = bloomCenter,
+                radius = size.width * 0.75f,
+            ),
+            radius = size.width * 0.75f,
+            center = bloomCenter,
+        )
+    }
+}
+
+private fun hexPath(cx: Float, cy: Float, r: Float): Path = Path().apply {
+    for (i in 0 until 6) {
+        val angle = (60.0 * i - 30.0) * PI / 180.0
+        val x = cx + (r * cos(angle)).toFloat()
+        val y = cy + (r * sin(angle)).toFloat()
+        if (i == 0) moveTo(x, y) else lineTo(x, y)
+    }
+    close()
+}
+
+@Composable
+private fun GlassCircleButton(
+    description: String,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        shape = CircleShape,
+        color = FrostCircle,
+        border = BorderStroke(1.dp, FrostBorder),
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .semantics { contentDescription = description }
+            .clickable(role = Role.Button, onClick = onClick),
+    ) {
+        Box(contentAlignment = Alignment.Center) { content() }
     }
 }
 
 @Composable
-private fun StatusPill(label: String, color: Color, glow: Boolean) {
+private fun StatusChip(label: String, dotColor: Color) {
     Surface(
         shape = CircleShape,
-        color = Color(0xFF0E1626).copy(alpha = 0.82f),
-        border = BorderStroke(1.dp, color.copy(alpha = if (glow) 0.65f else 0.35f)),
+        color = FrostCircle,
+        border = BorderStroke(1.dp, FrostBorder),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(color))
-            Text(label, fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = color)
+            Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
+            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PrimaryText)
         }
     }
 }
 
 @Composable
-private fun OpticalLensDial(
+private fun GlassBulbLens(
     mode: FlashlightMode,
     progress: Float,
     lit: Boolean,
     switchOn: Boolean,
-    accent: Color,
+    glowColor: Color,
     dialSize: Dp,
     reduceMotion: Boolean,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && !reduceMotion) 0.94f else 1f,
-        animationSpec = tween(110),
-        label = "scale",
-    )
-    val animProgress by animateFloatAsState(
-        targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = tween(if (reduceMotion) 0 else 140),
-        label = "dialProg",
-    )
+    val scale by animateFloatAsState(if (pressed && !reduceMotion) 0.95f else 1f, tween(110), label = "scale")
+    val animProgress by animateFloatAsState(progress.coerceIn(0f, 1f), tween(if (reduceMotion) 0 else 150), label = "prog")
     val pulse = if (reduceMotion || !lit) {
         1f
     } else {
         rememberInfiniteTransition(label = "pulse").animateFloat(
             initialValue = 1f,
-            targetValue = 1.07f,
-            animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            targetValue = 1.06f,
+            animationSpec = infiniteRepeatable(tween(1300, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "pulse",
         ).value
     }
 
-    val lensSize = dialSize * 0.68f
+    val lensSize = dialSize * 0.72f
+    val desatFilter = remember {
+        ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.10f) })
+    }
     val stateLabel = when {
         lit -> "已点亮"
         switchOn -> "待机运行中"
         else -> "已关闭"
     }
 
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(dialSize + 8.dp)) {
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(dialSize + 12.dp)) {
         if (lit) {
             Box(
                 Modifier
                     .size(dialSize)
                     .scale(pulse)
                     .clip(CircleShape)
-                    .background(Brush.radialGradient(listOf(accent.copy(alpha = 0.42f), Color.Transparent))),
+                    .background(Brush.radialGradient(listOf(glowColor.copy(alpha = 0.34f), Color.Transparent))),
             )
         }
 
-        // Precision 36-tick optical gauge + dynamic progress arc
-        Canvas(Modifier.size(dialSize - 4.dp)) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val outerR = size.minDimension / 2f
-            val innerR = outerR - 8.dp.toPx()
-            for (i in 0 until 36) {
-                val rad = Math.toRadians(i * 10.0 - 90.0)
-                val major = i % 3 == 0
-                val r0 = if (major) innerR - 4.dp.toPx() else innerR
-                drawLine(
-                    color = Color.White.copy(alpha = if (major) 0.32f else 0.14f),
-                    start = Offset(center.x + (r0 * cos(rad)).toFloat(), center.y + (r0 * sin(rad)).toFloat()),
-                    end = Offset(center.x + (outerR * cos(rad)).toFloat(), center.y + (outerR * sin(rad)).toFloat()),
-                    strokeWidth = if (major) 2.dp.toPx() else 1.dp.toPx(),
-                    cap = StrokeCap.Round,
-                )
-            }
-            val arcInset = 16.dp.toPx()
+        // Subtle optical progress ring (thin, refined)
+        Canvas(Modifier.size(dialSize - 6.dp)) {
+            val arcInset = 8.dp.toPx()
             val arcSize = Size(size.width - arcInset * 2, size.height - arcInset * 2)
             drawArc(
-                color = Color.White.copy(alpha = 0.12f),
+                color = Color.White.copy(alpha = 0.09f),
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
                 topLeft = Offset(arcInset, arcInset),
                 size = arcSize,
-                style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round),
+                style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round),
             )
             if (animProgress > 0.005f) {
                 drawArc(
-                    brush = Brush.sweepGradient(listOf(accent.copy(alpha = 0.45f), accent)),
+                    brush = Brush.sweepGradient(listOf(glowColor.copy(alpha = 0.35f), glowColor)),
                     startAngle = -90f,
                     sweepAngle = 360f * animProgress,
                     useCenter = false,
                     topLeft = Offset(arcInset, arcInset),
                     size = arcSize,
-                    style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round),
+                    style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round),
                 )
             }
         }
 
-        // Frosted optical glass lens button with complete accessibility semantics
+        // Translucent frosted glass lens holding the new 3D glass bulb icon
         Surface(
             shape = CircleShape,
-            color = if (lit) accent.copy(alpha = 0.22f) else GlassTint,
+            color = if (lit) glowColor.copy(alpha = 0.14f) else FrostCard,
             border = BorderStroke(
-                2.dp,
-                if (lit) Brush.linearGradient(listOf(accent, accent.copy(alpha = 0.40f))) else GlassRim,
+                1.5.dp,
+                if (lit) {
+                    Brush.verticalGradient(listOf(glowColor.copy(alpha = 0.75f), glowColor.copy(alpha = 0.18f)))
+                } else {
+                    FrostBorder
+                },
             ),
             modifier = Modifier
                 .size(lensSize)
@@ -922,29 +1052,38 @@ private fun OpticalLensDial(
                 .clickable(interactionSource = interaction, indication = null, role = Role.Switch, onClick = onClick),
         ) {
             Box(contentAlignment = Alignment.Center) {
+                // Specular upper glass crescent
                 Canvas(Modifier.fillMaxSize()) {
                     drawArc(
-                        brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent)),
-                        startAngle = 200f,
-                        sweepAngle = 140f,
+                        brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.Transparent)),
+                        startAngle = 205f,
+                        sweepAngle = 130f,
                         useCenter = false,
-                        topLeft = Offset(10.dp.toPx(), 10.dp.toPx()),
-                        size = Size(size.width - 20.dp.toPx(), size.height - 20.dp.toPx()),
-                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+                        topLeft = Offset(8.dp.toPx(), 8.dp.toPx()),
+                        size = Size(size.width - 16.dp.toPx(), size.height - 16.dp.toPx()),
+                        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round),
                     )
                 }
                 if (mode == FlashlightMode.SCREEN) {
                     Box(
                         Modifier
-                            .size(lensSize * 0.52f)
+                            .size(lensSize * 0.50f)
                             .clip(CircleShape)
-                            .background(accent.copy(alpha = if (lit) 0.95f else 0.38f)),
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(glowColor.copy(alpha = if (lit) 0.96f else 0.35f), glowColor.copy(alpha = 0.08f))
+                                )
+                            ),
                     )
                 } else {
                     Image(
-                        painter = painterResource(if (lit) R.drawable.ic_bulb_on else R.drawable.ic_bulb_off),
+                        painter = painterResource(R.drawable.ic_glass_bulb),
                         contentDescription = null,
-                        modifier = Modifier.size(lensSize * 0.58f),
+                        contentScale = ContentScale.Fit,
+                        colorFilter = if (lit) null else desatFilter,
+                        modifier = Modifier
+                            .size(lensSize * 0.78f)
+                            .alpha(if (lit) 1f else 0.56f),
                     )
                 }
             }
@@ -953,21 +1092,22 @@ private fun OpticalLensDial(
 }
 
 @Composable
-private fun GlassDock(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+private fun FrostedPanel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = GlassTint,
-        border = BorderStroke(1.dp, GlassRim),
+        color = FrostCard,
+        border = BorderStroke(1.dp, FrostBorder),
         modifier = modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             content()
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GlassSlider(
+private fun SlimGlassSlider(
     label: String,
     valueText: String,
     value: Float,
@@ -976,22 +1116,170 @@ private fun GlassSlider(
     steps: Int = 0,
     onValueChange: (Float) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, color = MutedText, style = MaterialTheme.typography.bodySmall)
-            Text(valueText, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = accent, fontSize = 13.sp)
+            Text(label, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Text(valueText, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, color = PrimaryText, fontSize = 13.sp)
         }
         Slider(
             value = value,
             onValueChange = onValueChange,
             valueRange = range,
             steps = steps,
-            colors = SliderDefaults.colors(
-                thumbColor = accent,
-                activeTrackColor = accent,
-                inactiveTrackColor = Color.White.copy(alpha = 0.14f),
-            ),
+            modifier = Modifier.height(34.dp),
+            thumb = {
+                Box(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .padding(2.dp)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.25f)),
+                )
+            },
+            track = { state ->
+                val span = (state.valueRange.endInclusive - state.valueRange.start).coerceAtLeast(0.0001f)
+                val fraction = ((state.value - state.valueRange.start) / span).coerceIn(0f, 1f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.12f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fraction)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(Brush.horizontalGradient(listOf(accent.copy(alpha = 0.55f), accent))),
+                    )
+                }
+            },
         )
+    }
+}
+
+@Composable
+private fun ModeGridCard(
+    item: FlashlightMode,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = if (selected) item.accent.copy(alpha = 0.14f) else FrostCard,
+        border = BorderStroke(
+            1.dp,
+            if (selected) Brush.verticalGradient(listOf(item.accent.copy(alpha = 0.75f), item.accent.copy(alpha = 0.2f))) else FrostBorder,
+        ),
+        modifier = modifier
+            .heightIn(min = 126.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = if (selected) item.accent.copy(alpha = 0.22f) else FrostBadge,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.size(20.dp)) {
+                        drawModeGlyph(item, if (selected) item.accent else IceBlue)
+                    }
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = PrimaryText,
+                )
+                Text(
+                    text = item.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SecondaryText,
+                    maxLines = 2,
+                )
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawModeGlyph(mode: FlashlightMode, color: Color) {
+    val sw = 1.8.dp.toPx()
+    val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val cx = size.width / 2f
+    val cy = size.height / 2f
+    val r = size.minDimension / 2f
+    when (mode) {
+        FlashlightMode.SOLAR -> {
+            drawCircle(color, radius = r * 0.42f, style = stroke)
+            for (i in 0 until 8) {
+                val rad = i * PI / 4.0
+                drawLine(
+                    color,
+                    Offset(cx + (r * 0.66f * cos(rad)).toFloat(), cy + (r * 0.66f * sin(rad)).toFloat()),
+                    Offset(cx + (r * 0.94f * cos(rad)).toFloat(), cy + (r * 0.94f * sin(rad)).toFloat()),
+                    strokeWidth = sw,
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
+        FlashlightMode.CRANK -> {
+            val bolt = Path().apply {
+                moveTo(cx + r * 0.1f, cy - r * 0.85f)
+                lineTo(cx - r * 0.55f, cy + r * 0.08f)
+                lineTo(cx + r * 0.05f, cy + r * 0.08f)
+                lineTo(cx - r * 0.15f, cy + r * 0.85f)
+                lineTo(cx + r * 0.55f, cy - r * 0.12f)
+                lineTo(cx - r * 0.05f, cy - r * 0.12f)
+                close()
+            }
+            drawPath(bolt, color = color, style = stroke)
+        }
+        FlashlightMode.BROKEN -> {
+            drawLine(color, Offset(cx - r * 0.8f, cy), Offset(cx - r * 0.2f, cy), strokeWidth = sw, cap = StrokeCap.Round)
+            drawLine(color, Offset(cx - r * 0.2f, cy), Offset(cx + r * 0.25f, cy - r * 0.45f), strokeWidth = sw, cap = StrokeCap.Round)
+            drawLine(color, Offset(cx + r * 0.25f, cy), Offset(cx + r * 0.8f, cy), strokeWidth = sw, cap = StrokeCap.Round)
+        }
+        FlashlightMode.MORSE -> {
+            drawCircle(color, radius = r * 0.16f, center = Offset(cx - r * 0.65f, cy))
+            drawLine(color, Offset(cx - r * 0.25f, cy), Offset(cx + r * 0.25f, cy), strokeWidth = sw * 1.4f, cap = StrokeCap.Round)
+            drawCircle(color, radius = r * 0.16f, center = Offset(cx + r * 0.65f, cy))
+        }
+        FlashlightMode.STROBE -> {
+            val diamond = Path().apply {
+                moveTo(cx, cy - r * 0.85f)
+                lineTo(cx + r * 0.65f, cy)
+                lineTo(cx, cy + r * 0.85f)
+                lineTo(cx - r * 0.65f, cy)
+                close()
+            }
+            drawPath(diamond, color = color, style = stroke)
+            drawCircle(color, radius = r * 0.18f)
+        }
+        FlashlightMode.SCREAM -> {
+            listOf(-0.6f to 0.35f, -0.2f to 0.8f, 0.2f to 0.55f, 0.6f to 0.7f).forEach { (ox, h) ->
+                drawLine(
+                    color,
+                    Offset(cx + r * ox, cy - r * h),
+                    Offset(cx + r * ox, cy + r * h),
+                    strokeWidth = sw,
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
+        FlashlightMode.SCREEN -> {
+            drawCircle(color, radius = r * 0.8f, style = stroke)
+            drawCircle(color.copy(alpha = 0.55f), radius = r * 0.4f)
+        }
     }
 }
 
@@ -1007,7 +1295,7 @@ private fun statusHeadline(
     hasAudioPerm: Boolean,
 ): String = when (mode) {
     FlashlightMode.SOLAR -> when {
-        !switchOn -> "点击透镜，开启达闻西光能奇迹"
+        !switchOn -> "点击玻璃灯芯，开启达闻西光能奇迹"
         lux == null -> "正在感应周围光线…"
         lit -> "有光了，它就亮了！达闻西倾情推荐"
         else -> "没有光的时候绝对不会亮（需 ≥ ${thresholdLux.roundToInt()} lux）"

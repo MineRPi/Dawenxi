@@ -9,58 +9,50 @@ internal const val MAX_THRESHOLD_LUX = 200f
 internal enum class FlashlightMode(
     val code: String,
     val title: String,
-    val tagline: String,
+    val subtitle: String,
     val accent: Color,
-    val secondary: Color,
 ) {
     SOLAR(
         code = "01 · SOLAR",
         title = "光能",
-        tagline = "有光才亮，没光绝对不亮",
-        accent = Color(0xFFFFCA58),
-        secondary = Color(0xFF4CC9F0),
+        subtitle = "有光才亮，没光绝对不亮",
+        accent = Color(0xFFF6C667),
     ),
     CRANK(
         code = "02 · CRANK",
         title = "手摇发电",
-        tagline = "摇晃蓄电，停手即漏电",
-        accent = Color(0xFF38BDF8),
-        secondary = Color(0xFF818CF8),
+        subtitle = "摇晃蓄电，停手即漏电",
+        accent = Color(0xFF7CC4F8),
     ),
     BROKEN(
         code = "03 · VINTAGE",
         title = "老手电",
-        tagline = "接触不良，拍打手机拍亮",
-        accent = Color(0xFFFB923C),
-        secondary = Color(0xFFFDE047),
+        subtitle = "接触不良，拍打手机拍亮",
+        accent = Color(0xFFF3A261),
     ),
     MORSE(
         code = "04 · MORSE",
         title = "莫尔斯",
-        tagline = "SOS 与自定义密文闪灯发报",
-        accent = Color(0xFFFF5C77),
-        secondary = Color(0xFFFF9E7D),
+        subtitle = "SOS 与自定义密文发报",
+        accent = Color(0xFFF27D8F),
     ),
     STROBE(
         code = "05 · STROBE",
         title = "频闪灯",
-        tagline = "1–15 Hz 夜跑警示与频闪",
-        accent = Color(0xFFC084FC),
-        secondary = Color(0xFF22D3EE),
+        subtitle = "1–15 Hz 警示与气氛频闪",
+        accent = Color(0xFFB79CED),
     ),
     SCREAM(
         code = "06 · VOICE",
         title = "尖叫声控",
-        tagline = "喊出声才亮，一停嘴即灭",
-        accent = Color(0xFFF472B6),
-        secondary = Color(0xFFFB923C),
+        subtitle = "喊出声才亮，停嘴即灭",
+        accent = Color(0xFFEC8AB8),
     ),
     SCREEN(
         code = "07 · SOFT",
         title = "柔光灯",
-        tagline = "满亮度氛围柔光补光灯",
-        accent = Color(0xFF34D399),
-        secondary = Color(0xFF60A5FA),
+        subtitle = "屏幕拉满亮度柔光补光",
+        accent = Color(0xFF6DD5B0),
     ),
 }
 
@@ -69,10 +61,10 @@ internal data class SoftLightPreset(val name: String, val color: Color)
 internal val SOFT_LIGHT_PRESETS = listOf(
     SoftLightPreset("纯白", Color(0xFFFFFFFF)),
     SoftLightPreset("暖日", Color(0xFFFFE4B5)),
-    SoftLightPreset("烛火", Color(0xFFFFB36B)),
-    SoftLightPreset("樱粉", Color(0xFFFFB7D5)),
-    SoftLightPreset("冰蓝", Color(0xFFB8ECFF)),
-    SoftLightPreset("霓紫", Color(0xFFD8A6FF)),
+    SoftLightPreset("烛火", Color(0xFFFFB878)),
+    SoftLightPreset("樱粉", Color(0xFFFFC1DC)),
+    SoftLightPreset("冰蓝", Color(0xFFC2EEFF)),
+    SoftLightPreset("霓紫", Color(0xFFDDB5FF)),
 )
 
 internal fun shouldLightTorch(
