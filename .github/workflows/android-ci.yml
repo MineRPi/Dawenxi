@@ -53,15 +53,18 @@ jobs:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-          APP_VERSION_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '2.0.0' }}
+          APP_VERSION_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '2.0.1' }}
         run: |
           mkdir -p dist
           if [ "${{ steps.signing.outputs.has_signing }}" = "true" ]; then
             gradle assembleRelease
             cp app/build/outputs/apk/release/app-release.apk "dist/Dawenxi-${GITHUB_REF_NAME}-release.apk"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "Error: Release signing secrets are required for version tag builds." >&2
+            exit 1
           else
             gradle assembleDebug
-            cp app/build/outputs/apk/debug/app-debug.apk "dist/Dawenxi-${GITHUB_REF_NAME}-debug.apk"
+            cp app/build/outputs/apk/debug/app-debug.apk "dist/Dawenxi-debug.apk"
           fi
           ls -lh dist/
 
